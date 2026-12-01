@@ -428,6 +428,10 @@ class AuctionApp:
                 self.show_main()
                 self._refresh_users()
                 self.log(f"Connected as {self.nick}.", "muted")
+                receipt = msg.get("last_accepted_bid")
+                if receipt:
+                    self.log(f"Your last accepted bid: {receipt['amount']} on {receipt['item']} "
+                             f"(round {receipt['auction_id']}, bid #{receipt['seq']}).", "muted")
             elif t == "error":
                 self._connect_failed(ERRORS.get(msg.get("code"), f"Server error: {msg.get('code')}"))
             elif t == "_disconnected":

@@ -18,6 +18,7 @@ USAGE
 
 import argparse
 import json
+import os
 import socket
 import struct
 import threading
@@ -37,19 +38,29 @@ class AuctionClient:
 
     def connect(self):
         """Open the TCP connection, start the reader thread, and send 'join'."""
-        self.sock = socket.create_connection((self.host, self.port), timeout=5)
-        self.sock.settimeout(None)  # blocking reads from here on
-        # Same reason as on the server: don't let Nagle delay tiny messages.
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        threading.Thread(target=self._reader, daemon=True).start()
-        self.send({"type": "join", "nick": self.nick, "role": self.role})
+        with self._send_lock:
+            if self.sock is not None:
+                raise OSError("Client is already connected")
+            sock = socket.create_connection((self.host, self.port), timeout=5)
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                join = {"type": "join", "nick": self.nick, "role": self.role}
+                sock.sendall((json.dumps(join) + "\n").encode("utf-8"))
+                sock.settimeout(None)
+                self.sock = sock
+                self.auction_id = None
+                threading.Thread(target=self._reader, args=(sock,), daemon=True).start()
+            except Exception:
+                self.sock = None
+                sock.close()
+                raise
 
-    def _reader(self):
-        """Receive bytes, rebuild '\\n'-terminated lines, deliver each as a dict."""
+    def _reader(self, sock):
+        """Read only this connection, even if the client later connects again."""
         buf = b""
         try:
             while True:
-                chunk = self.sock.recv(4096)
+                chunk = sock.recv(4096)
                 if not chunk:
                     break
                 buf += chunk
@@ -58,22 +69,33 @@ class AuctionClient:
                     if line.strip():
                         try:
                             msg = json.loads(line)
-                        except ValueError:
+                        except (ValueError, RecursionError):
                             continue  # ignore garbage rather than crash
                         if not isinstance(msg, dict):
                             continue
-                        if msg.get("type") in ("item_start", "state"):
-                            self.auction_id = msg.get("auction_id")
+                        with self._send_lock:
+                            if self.sock is not sock:
+                                return
+                            if msg.get("type") in ("item_start", "state"):
+                                self.auction_id = msg.get("auction_id")
                         self.on_message(msg, time.time())
         except OSError:
             pass
-        # Tell the application the connection is gone (server crash, etc.).
-        self.on_message({"type": "_disconnected"}, time.time())
+        finally:
+            with self._send_lock:
+                current = self.sock is sock
+                if current:
+                    self.sock = self.auction_id = None
+            sock.close()
+            if current:
+                self.on_message({"type": "_disconnected"}, time.time())
 
     def send(self, msg):
         """Serialize msg as one line of JSON and send it (safe to call from many threads)."""
         data = (json.dumps(msg, separators=(",", ":")) + "\n").encode("utf-8")
         with self._send_lock:  # keep each message's bytes contiguous
+            if self.sock is None:
+                raise ConnectionError("Client is not connected")
             self.sock.sendall(data)
 
     def bid(self, amount, bid_id=None, *, auction_id=None):
@@ -94,23 +116,24 @@ class AuctionClient:
     def close(self, abrupt=False):
         """abrupt=True simulates a crash: no 'leave' message, and the OS sends a
         TCP RST (via SO_LINGER with timeout 0) instead of a polite FIN."""
+        with self._send_lock:
+            sock = self.sock
+            self.sock = self.auction_id = None
+        if sock is None:
+            return
         try:
             if abrupt:
-                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
-                                     struct.pack("ii", 1, 0))
-                # The reader thread is blocked in recv() on this same socket, and
-                # the OS will not really close a socket that another thread is
-                # still using. SHUT_RD wakes that recv() (it sends nothing), so
-                # the close() below can happen and emit the RST immediately.
-                self.sock.shutdown(socket.SHUT_RD)
+                # Winsock's linger fields are shorts; POSIX uses ints.
+                layout = "HH" if os.name == "nt" else "ii"
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack(layout, 1, 0))
+                sock.shutdown(socket.SHUT_RD)
             else:
-                self.send({"type": "leave"})
+                sock.sendall(b'{"type":"leave"}\n')
+                sock.shutdown(socket.SHUT_RDWR)
         except OSError:
-            pass
-        try:
-            self.sock.close()
-        except OSError:
-            pass
+            pass  # The peer may already have closed its end.
+        finally:
+            sock.close()
 
 
 def describe(msg):

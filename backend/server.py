@@ -229,6 +229,7 @@ class AuctionServer:
         # nick -> balance. Kept for the whole server run (even after a user
         # disconnects) so leaving and rejoining cannot reset your money.
         self.accounts = {}
+        self.last_accepted_bids = {}  # One receipt per bidder for this server run.
         self.lock = threading.RLock()
         self.clients = {}               # nick -> ClientConn (only joined clients)
         self.current = None             # dict describing the running auction, or None
@@ -377,6 +378,7 @@ class AuctionServer:
             log(f"{nick} joined as {role} from {conn.addr[0]}")
             conn.send({"type": "welcome", "nick": nick, "role": role,
                        "balance": self.accounts[nick],
+                       "last_accepted_bid": self.last_accepted_bids.get(nick),
                        "users": sorted(self.clients),
                        "auctioneers": sorted(n for n, c in self.clients.items()
                                              if c.role == "auctioneer")})
@@ -484,6 +486,12 @@ class AuctionServer:
             # observers then see the same price, sequence and extended clock.
             update = {"auction_id": cur["auction_id"], "amount": amount,
                       "seq": cur["accepted"], "ends_in": round(remaining, 2)}
+            # Save the decision before replying. A lost connection can hide the
+            # reply even though the bid counted and someone later outbid it.
+            self.last_accepted_bids[conn.nick] = {
+                "auction_id": cur["auction_id"], "item": cur["item"],
+                "amount": amount, "seq": cur["accepted"], "id": bid_id,
+            }
             conn.send({"type": "bid_accepted", "id": bid_id, **update})
             # client_ts is copied through unchanged so receivers on the same
             # machine can measure end-to-end broadcast latency (used by tests).

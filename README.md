@@ -142,6 +142,10 @@ A bid carries the auction ID the bidder saw. The server checks that ID, the pric
 
 The evaluation sends a join across two writes and a status command in the same write as the end of the join. TCP carries bytes and can choose different packet boundaries. The test checks that the server decodes both complete messages in order. A separate two-bidder race checks that only one equal-price offer wins, both screens' underlying messages agree on the extended deadline, and a late joiner gets the current price and sequence in its first snapshot.
 
+Run the deterministic timing and client lifecycle checks with `python -m unittest discover -s evaluation -v`. They supplement the real TCP evaluation above. The deadline checks control the server clock so the exact closing instant can be tested without guessing when a thread will wake up.
+
+**Reconnect demo:** Alice bids, Bob outbids her, then Alice disconnects and rejoins using her original nickname. Her feed shows her last accepted bid while the live card shows Bob leading. The server stores one receipt per nickname in memory. The load test also checks every bidder's ordered sequence of accepted updates, since agreeing on the winner alone could hide a missed price change.
+
 ### Local evaluation on Windows, November 23, 2026
 
 The full suite passed 75 checks. Each load round ran for eight seconds using clients and a separate server process on one computer. RTT runs from the client sending its bid to receiving the server's decision. A rejection is a processed decision and counts toward throughput.
