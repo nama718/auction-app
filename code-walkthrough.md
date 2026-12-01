@@ -40,7 +40,7 @@ A late valid bid can extend the countdown within the configured extension limit.
 
 The client reader delivers incoming messages to a queue. AuctionApp._pump runs on the Tk thread and hands each message to handle. This keeps widget updates on the UI thread. The countdown displayed on a laptop is an estimate; the server announces the actual end.
 
-The auction loop closes the round under the same lock used for bids. It records one result and settles the winner's charge and any seller payment. Disconnecting after placing a winning bid does not erase that commitment. When the queue drains, the server announces the results.
+The auction loop closes the round under the same lock used for bids. It records one result and settles the winner's charge and any seller payment. Disconnecting after placing a winning bid does not erase that commitment. When the queue drains, the server announces the results. A bidder who reconnects after that announcement gets the saved results and their current balance. Rejoining never charges them a second time.
 
 ## 5. Check these claims yourself
 

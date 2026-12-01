@@ -407,9 +407,12 @@ def test_balances():
 
         paid = carol.wait_type("balance", balance=100, timeout=8)
         check("the auctioneer is paid, even though the winner disconnected", paid is not None)
+        published = carol.wait_type("all_done")
         alice2 = Probe(s.port, "alice")
         w = alice2.wait_type("welcome")
-        check("results arrive with seller still connected", carol.wait_type("all_done") is not None)
+        check("results arrive with seller still connected", published is not None)
+        check("winner reconnecting after final broadcast sees identical results",
+              published is not None and alice2.wait_type("all_done", timeout=1) == published)
         check("balance survives disconnect and rejoin (cannot reset by reconnecting)",
               w is not None and w["balance"] == 0)
         check("server still alive", s.alive())
