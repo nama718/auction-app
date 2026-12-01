@@ -6,14 +6,26 @@ new bid live. The server decides which bid is valid and announces the winner.
 Users join as a **bidder** (bids on items) or an **auctioneer** (lists items for
 sale). If no auctioneer lists anything, the server runs its built-in item list.
 
-The normal way to use the app is the **graphical client** (`client_gui.py`).
-A command-line client also exists but is not needed.
+The normal way to use the app is the **desktop app** (`client_app.py`): a
+standalone window with a live stage, a rolling price, the auctioneer's chant in
+the final seconds and a gavel when the lot closes. `client_web.py` opens the
+same interface in a browser tab. The original Tkinter window (`client_gui.py`)
+and a command-line client still work and speak the same protocol.
+
+The server's default sale is a house catalogue of eight lots, from a 1954 Leica
+to a Bugatti Chiron Super Sport, and every bidder starts with $8,000,000 of
+play money. Each house lot is shown with its photograph, a catalogue note and an
+estimate. The photographs come from Wikimedia Commons under Creative Commons
+licenses and are credited in [frontend/web/lots/CREDITS.md](frontend/web/lots/CREDITS.md).
 
 ## Requirements
 - Python 3.8 or newer (3.12+ recommended). **No compile step and no third-party packages.**
 - Works on Windows, macOS and Linux.
-- The GUI uses Tkinter, which ships with Python on Windows and macOS. On some
-  Linux installs run `sudo apt install python3-tk` first.
+- The desktop app opens its window with Microsoft Edge (built into Windows 10
+  and 11), Google Chrome, Chromium or Brave. If none is installed it opens your
+  default browser instead.
+- The Tkinter fallback ships with Python on Windows and macOS. On some Linux
+  installs run `sudo apt install python3-tk` first.
 - If `python` is not recognized, use `py` (Windows) or `python3` (macOS/Linux).
 
 ## Where to read the code
@@ -22,12 +34,13 @@ Start with the [code walkthrough](code-walkthrough.md) for a complete auction ro
 
 Follow a bid from the screen to the server and back:
 
-1. [Desktop interface](frontend/gui.py): `AuctionApp.place_bid` captures the displayed item and amount.
-2. [TCP client](frontend/client.py): `AuctionClient.bid` sends the request. The reader delivers replies and broadcasts to the interface.
-3. [Auction server](backend/server.py): `AuctionServer._do_bid` validates and records the bid under the auction lock. The module header describes the wire messages.
-4. [Evaluation suite](evaluation/suite.py): start with `test_functionality` for the two-bidder flow, then `load_test` for concurrency and latency measurements.
+1. [Desktop app interface](frontend/web/app.js): `placeBid` reads the displayed lot and amount and posts it to the local bridge.
+2. [Local bridge](frontend/web.py): `Handler._send` hands the bid to that window's `AuctionClient`, and `Handler._stream` relays every server message back to the window as a Server-Sent Event.
+3. [TCP client](frontend/client.py): `AuctionClient.bid` sends the request. The reader delivers replies and broadcasts to the interface.
+4. [Auction server](backend/server.py): `AuctionServer._do_bid` validates and records the bid under the auction lock. The module header describes the wire messages.
+5. [Evaluation suite](evaluation/suite.py): start with `test_functionality` for the two-bidder flow, then `load_test` for concurrency and latency measurements.
 
-[Protocol limits](protocol.py) are shared by the GUI and server. The root scripts are the launch commands shown below.
+The Tkinter client in [frontend/gui.py](frontend/gui.py) follows the same path through `AuctionApp.place_bid`. [Protocol limits](protocol.py) are shared by the clients and the server. The root scripts are the launch commands shown below.
 
 ## Quick start (everything on one computer)
 
@@ -43,28 +56,34 @@ python server.py --port 5000 --duration 30
 **2. Bidder window (alice)**
 ```
 cd path\to\auction-app
-python client_gui.py --nick alice
+python client_app.py --nick alice
 ```
 
 **3. Bidder window (bob)**
 ```
 cd path\to\auction-app
-python client_gui.py --nick bob
+python client_app.py --nick bob
 ```
 
 **4. Auctioneer window (carol)**
 ```
 cd path\to\auction-app
-python client_gui.py --nick carol --role auctioneer
+python client_app.py --nick carol --role auctioneer
 ```
 
-Each GUI opens on a connect screen (server, port, nickname, role). It is
-pre-filled with `127.0.0.1` and port `5000`, so just press Connect.
+Each window opens on a connect screen (name, role and server). It is
+pre-filled with `127.0.0.1` and port `5000`, so just press **Enter the room**.
+Closing a window disconnects that user. Every window runs its own local bridge
+on a free port, so any number of them can share one computer.
+
+To use a browser tab instead of a window, run `python client_web.py` and open
+`http://127.0.0.1:8080`. Each tab is a separate user. The Tkinter window is still
+available with `python client_gui.py --nick alice`.
 
 Server options: `--duration` (seconds per item), `--pause` (seconds between
 items), `--min-clients` (wait for this many bidders before each item),
-`--balance` (play money each bidder starts with, default 500),
-`--items "Watch:50,Book:5"` (name:starting price), `--anti-snipe 3`,
+`--balance` (play money each bidder starts with, default 8000000),
+`--items "Watch:50,Book:5"` (name:starting price; the default is the house catalogue), `--anti-snipe 3`,
 `--host` (interface to listen on, default `0.0.0.0` = all interfaces).
 
 ## Running across different computers / networks
@@ -85,9 +104,9 @@ machines only need the server's address and port.
    ```
 4. On each other computer, start the GUI pointing at that IP:
    ```
-   python client_gui.py --host 192.168.1.25 --port 5000 --nick alice
+   python client_app.py --host 192.168.1.25 --port 5000 --nick alice
    ```
-   (or type the IP into the "Server" box on the connect screen).
+   (or open **Server** on the connect screen and type the IP there).
 
 **Different networks:** Use a private team VPN and connect to the server's VPN address. This classroom application uses plaintext TCP and nickname-based accounts. Keep it on a trusted network. For a single-computer demo, pass `--host 127.0.0.1` to the server.
 
@@ -96,22 +115,35 @@ port are right, both machines are on the same network (or the VPN is up), and
 the firewall allows TCP on the port. Test with
 `Test-NetConnection 192.168.1.25 -Port 5000` in PowerShell.
 
-## Using the GUI
-- **Bidder:** type an amount (the box pre-fills the minimum next bid) and click
-  **Place bid**, or click **Bid minimum**. The screen shows the current item,
-  high bid, highest bidder, countdown, the queue ("Up next"), who is online,
-  your balance, and a live feed of everything that happens.
-- **Auctioneer:** use the **List an item for sale** form (item name, start
-  price, seconds) and click **Add to queue**.
-- When every item is sold, a **Final results** window lists each item, its
-  seller, winner and price, plus your own totals.
+## Using the desktop app
+- **The stage** shows the lot's photograph, its catalogue note and estimate, the current bid
+  and who leads, a countdown ring, and a price tape that plots every accepted
+  bid of the lot. In the last three seconds the auctioneer's chant runs
+  ("Going once", "Going twice", "Last call"), and the gavel falls when the lot
+  closes. A late bid that extends the deadline shows **+ time added**.
+- **Bidder:** the box pre-fills the minimum next bid. Type any amount (commas
+  are fine) and press **Enter** or the bid button, or use the quick raises:
+  **Min** bids the minimum at once, and the other chips add a raise sized to the
+  price. **Space** raises your paddle at the minimum, and the arrow keys adjust
+  the amount (hold Shift for bigger steps). Being outbid flashes the screen
+  edges and shows who took the lead.
+- **Auctioneer:** name the lot, set the starting price, drag the duration, and
+  click **Add to queue**.
+- **The rail** shows the queue, who is in the room and who leads, and a live
+  activity feed. The top bar shows your balance (with any amount held by your
+  leading bid) and the round trip of your last bid: browser to bridge to server
+  over TCP and back.
+- **Sound** is synthesised in the window and plays only in the window you are
+  looking at. Press **M** or the speaker button to mute.
+- When every lot is sold, **That's a wrap** lists each lot, its seller, winner
+  and price, plus your own totals.
 
 ## Rules
 - Roles: a bidder can bid but not list items. An auctioneer can list items but
   not bid, so nobody can bid on their own item. Listed items wait in a queue
   (max 20) behind the built-in items and run one after another; each listing
   has its own starting price and duration (5 to 300 seconds).
-- Money: every bidder starts with the server's `--balance` (default 500). A bid
+- Money: every bidder starts with the server's `--balance` (default 8,000,000). A bid
   above your balance is refused. When an item ends, the winner is charged and
   the auctioneer who listed it is paid (built-in items are sold by "the
   house"). A winner who disconnects is still charged, and balances are kept for
@@ -142,7 +174,7 @@ A bid carries the auction ID the bidder saw. The server checks that ID, the pric
 
 The evaluation sends a join across two writes and a status command in the same write as the end of the join. TCP carries bytes and can choose different packet boundaries. The test checks that the server decodes both complete messages in order. A separate two-bidder race checks that only one equal-price offer wins, both screens' underlying messages agree on the extended deadline, and a late joiner gets the current price and sequence in its first snapshot.
 
-Run the deterministic timing and client lifecycle checks with `python -m unittest discover -s evaluation -v`. They supplement the real TCP evaluation above. The deadline checks control the server clock so the exact closing instant can be tested without guessing when a thread will wake up.
+Run the deterministic timing, client lifecycle and desktop-bridge checks with `python -m unittest discover -s evaluation -v`. The bridge tests drive the HTTP and event-stream side against a real auction server over TCP, including a window that closes without saying goodbye. They supplement the real TCP evaluation above. The deadline checks control the server clock so the exact closing instant can be tested without guessing when a thread will wake up.
 
 **Reconnect demo:** Alice bids, Bob outbids her, then Alice disconnects and rejoins using her original nickname. Her feed shows her last accepted bid while the live card shows Bob leading. The server stores one receipt per nickname in memory. The load test also checks every bidder's ordered sequence of accepted updates, since agreeing on the winner alone could hide a missed price change.
 

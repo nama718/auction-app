@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Live Auction</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%232997ff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Ambient light that follows the auction's mood (idle, leading, urgent, sold). -->
+  <div class="ambient" aria-hidden="true"><span class="orb orb-a"></span><span class="orb orb-b"></span></div>
+
+  <!-- ============================================================ CONNECT -->
+  <main id="connect" class="connect view">
+    <div id="showroom" class="showroom" aria-hidden="true"><img alt=""><img alt=""></div>
+    <span class="spot spot-page" aria-hidden="true"></span>
+    <section class="connect-hero">
+      <p class="eyebrow"><span class="live-dot"></span>Live Auction</p>
+      <h1 class="display">Every second<br><span class="gradient-text">counts.</span></h1>
+      <p class="lede">Bid in real time against everyone in the room. One server keeps the score, so every screen sees the same price at the same moment.</p>
+      <div class="ticker" aria-label="Tonight's house catalogue">
+        <p class="ticker-label">Tonight&rsquo;s house catalogue</p>
+        <div class="ticker-window"><ul id="ticker" class="ticker-track"></ul></div>
+      </div>
+    </section>
+
+    <form id="connect-form" class="connect-card glass" autocomplete="off" novalidate>
+      <label class="field-label" for="nick">Your name</label>
+      <input id="nick" class="input input-xl" maxlength="16" placeholder="alice" spellcheck="false" required>
+
+      <div class="field-label" id="role-label">Join as</div>
+      <div class="segmented" role="radiogroup" aria-labelledby="role-label">
+        <button type="button" role="radio" data-role="bidder" aria-checked="true">
+          <strong>Bidder</strong><span>Bid on every lot</span>
+        </button>
+        <button type="button" role="radio" data-role="auctioneer" aria-checked="false">
+          <strong>Auctioneer</strong><span>Put lots up for sale</span>
+        </button>
+        <span class="segmented-thumb" aria-hidden="true"></span>
+      </div>
+
+      <details class="server">
+        <summary><span>Server</span><span id="server-summary" class="mono">127.0.0.1:5000</span><span class="chev" aria-hidden="true"></span></summary>
+        <div class="server-fields">
+          <input id="host" class="input" placeholder="127.0.0.1" spellcheck="false" aria-label="Server address">
+          <input id="port" class="input" inputmode="numeric" placeholder="5000" aria-label="Server port">
+        </div>
+      </details>
+
+      <p id="connect-msg" class="form-msg" role="alert"></p>
+      <button id="connect-btn" class="btn btn-primary btn-xl" type="submit">
+        <span>Enter the room</span>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11m-4-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </form>
+  </main>
+
+  <!-- ============================================================ ROOM -->
+  <div id="room" class="room view" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Auction</span>
+        <span id="status-pill" class="status-pill">Idle</span>
+      </div>
+      <div class="topbar-right">
+        <div id="rtt" class="rtt" title="Round trip of your last bid: browser to bridge to auction server over TCP and back" hidden>
+          <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="rtt-text"><span class="rtt-label">TCP round trip</span><strong id="rtt-value">–</strong></span>
+        </div>
+        <button id="sound-btn" class="icon-btn" type="button" aria-pressed="true" aria-label="Sound on" title="Sound (M)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path class="mute" d="m16 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+        <div class="wallet" title="Play money">
+          <span class="wallet-label">Balance</span>
+          <span id="balance" class="wallet-value">$0</span>
+          <span id="held" class="wallet-held" hidden></span>
+        </div>
+        <div class="me">
+          <span id="me-avatar" class="avatar"></span>
+          <span class="me-text"><strong id="me-nick"></strong><span id="me-role"></span></span>
+        </div>
+        <button id="leave-btn" class="btn btn-ghost" type="button">Leave</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- ---------------------------------------------- stage -->
+      <section class="stage" id="stage" aria-live="polite">
+        <!-- Lot photograph: two layers so one lot can crossfade into the next -->
+        <div id="photo" class="photo" aria-hidden="true">
+          <img class="photo-img" alt="" decoding="async">
+          <img class="photo-img" alt="" decoding="async">
+          <span class="photo-shade"></span>
+        </div>
+        <span class="spot" aria-hidden="true"></span>
+        <span id="shock" class="shock" aria-hidden="true"></span>
+        <a id="photo-credit" class="photo-credit" target="_blank" rel="noopener" hidden></a>
+        <div id="stage-live" class="stage-live">
+          <div class="clock" id="clock">
+            <svg viewBox="0 0 200 200" aria-hidden="true">
+              <circle class="clock-track" cx="100" cy="100" r="88"/>
+              <circle id="clock-arc" class="clock-arc" cx="100" cy="100" r="88"/>
+            </svg>
+            <div class="clock-face">
+              <span id="clock-num" class="clock-num">--</span>
+              <span id="clock-unit" class="clock-unit">seconds</span>
+            </div>
+            <span id="extended" class="extended" hidden>+ time added</span>
+          </div>
+          <p id="lot-eyebrow" class="eyebrow"></p>
+          <h1 id="item-name" class="item-name"></h1>
+          <p id="lot-line" class="lot-line" hidden><span id="lot-detail"></span><span id="lot-estimate" class="estimate"></span></p>
+
+          <div class="price-row">
+            <div class="price-block">
+              <p id="price-caption" class="caption"></p>
+              <p id="price" class="price"><span class="currency">$</span><span id="price-num" class="odometer"></span></p>
+              <p id="leader" class="leader"></p>
+            </div>
+          </div>
+          <p id="chant" class="chant" aria-hidden="true"></p>
+        </div>
+
+        <div id="stage-idle" class="stage-idle" hidden>
+          <span class="breath" aria-hidden="true"></span>
+          <h1 class="item-name">The floor is quiet.</h1>
+          <p class="lede">The next lot opens the moment it is ready.</p>
+        </div>
+
+        <!-- Result stamp shown when a lot closes -->
+        <div id="verdict" class="verdict" hidden>
+          <p id="verdict-word" class="verdict-word"></p>
+          <p id="verdict-line" class="verdict-line"></p>
+        </div>
+
+        <!-- Price tape: every accepted bid of this lot, live -->
+        <div id="tape" class="tape" aria-hidden="true"><canvas id="trace"></canvas></div>
+
+        <!-- Bidder dock -->
+        <form id="bid-dock" class="dock glass" novalidate hidden>
+          <div class="amount">
+            <button type="button" class="step" data-step="-1" aria-label="Lower bid">&minus;</button>
+            <label class="amount-field">
+              <span class="currency">$</span>
+              <input id="bid-amount" inputmode="numeric" autocomplete="off" aria-label="Bid amount">
+            </label>
+            <button type="button" class="step" data-step="1" aria-label="Raise bid">+</button>
+          </div>
+          <div class="chips" role="group" aria-label="Quick raise">
+            <button type="button" class="chip" data-raise="0">Min</button>
+            <button type="button" class="chip" data-raise="1">+1%</button>
+            <button type="button" class="chip" data-raise="2">+5%</button>
+            <button type="button" class="chip" data-raise="3">+10%</button>
+          </div>
+          <button id="bid-btn" class="btn btn-primary btn-bid" type="submit">Place bid</button>
+          <p class="kbd-hint"><kbd>Space</kbd> raise your paddle at the minimum &nbsp;·&nbsp; <kbd>↑</kbd><kbd>↓</kbd> adjust</p>
+          <p id="bid-hint" class="dock-hint"></p>
+        </form>
+
+        <!-- Auctioneer dock -->
+        <form id="list-dock" class="dock dock-list glass" novalidate hidden>
+          <div class="list-fields">
+            <label class="list-field grow">
+              <span class="field-label">Lot</span>
+              <input id="list-name" class="input" maxlength="40" placeholder="1967 Shelby GT500" spellcheck="false">
+            </label>
+            <label class="list-field">
+              <span class="field-label">Starting at</span>
+              <span class="input input-prefix"><span>$</span><input id="list-price" inputmode="numeric" placeholder="250,000"></span>
+            </label>
+            <label class="list-field duration">
+              <span class="field-label">Runs for <output id="list-dur-out">30s</output></span>
+              <input id="list-dur" type="range" min="5" max="300" step="5" value="30">
+            </label>
+          </div>
+          <button class="btn btn-primary btn-bid" type="submit">Add to queue</button>
+          <p id="list-hint" class="dock-hint"></p>
+        </form>
+      </section>
+
+      <!-- ---------------------------------------------- rail -->
+      <aside class="rail">
+        <section class="panel">
+          <header class="panel-head"><h2>Up next</h2><span id="queue-count" class="count">0</span></header>
+          <ol id="queue" class="queue"></ol>
+        </section>
+        <section class="panel">
+          <header class="panel-head"><h2>In the room</h2><span id="people-count" class="count">0</span></header>
+          <ul id="people" class="people"></ul>
+        </section>
+        <section class="panel panel-feed">
+          <header class="panel-head"><h2>Activity</h2></header>
+          <ol id="feed" class="feed"></ol>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ============================================================ RESULTS -->
+  <div id="results" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="results-title">
+    <div class="sheet-card glass">
+      <p class="eyebrow">Final results</p>
+      <h2 id="results-title" class="sheet-title">That&rsquo;s a wrap.</h2>
+      <div id="results-stats" class="stats"></div>
+      <div class="table-wrap">
+        <table class="results-table">
+          <thead><tr><th>Lot</th><th>Sold by</th><th>Winner</th><th class="num">Price</th></tr></thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+      <button id="results-close" class="btn btn-primary" type="button">Done</button>
+    </div>
+  </div>
+
+  <div id="vignette" class="vignette" aria-hidden="true"></div>
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+  <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+
+  <script src="catalog.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
