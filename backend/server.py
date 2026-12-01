@@ -232,6 +232,7 @@ class AuctionServer:
         self.lock = threading.RLock()
         self.clients = {}               # nick -> ClientConn (only joined clients)
         self.current = None             # dict describing the running auction, or None
+        self.results_published = False
         self.results = []               # finished auctions
         self.stop_event = threading.Event()
         self.listener = None
@@ -381,6 +382,10 @@ class AuctionServer:
                                              if c.role == "auctioneer")})
             self._send_state_locked(conn)  # late joiners see the running auction
             self._send_queue_locked(conn)
+            # A fresh TCP connection cannot receive a broadcast sent before it joined.
+            # Replay the settled outcome without running settlement a second time.
+            if self.results_published:
+                conn.send({"type": "all_done", "results": list(self.results)})
             self._broadcast_locked({"type": "user_joined", "nick": nick, "role": role},
                                    exclude=conn)
 
@@ -408,6 +413,7 @@ class AuctionServer:
             if len(self.queue) >= MAX_QUEUE:
                 conn.send({"type": "list_rejected", "id": req_id, "reason": "queue_full"})
                 return
+            self.results_published = False
             self.queue.append({"name": name.strip(), "start_price": price,
                                "duration": dur, "seller": conn.nick})
             log(f"{conn.nick} listed {name.strip()} (start {price}, {dur}s)")
@@ -537,7 +543,6 @@ class AuctionServer:
     # ------------------------------------------------------------ auction timer
     def _auction_loop(self):
         """Runs queued items one after another, in its own thread."""
-        announced_done = False
         while not self.stop_event.is_set():
             with self.lock:
                 bidders = sum(1 for c in self.clients.values() if c.role == "bidder")
@@ -557,14 +562,14 @@ class AuctionServer:
                                             "ends_in": item["duration"],
                                             "seller": item["seller"]})
                     self._broadcast_locked(self._queue_msg_locked())
-                    announced_done = False
+                    self.results_published = False
                 else:
                     item = None
                     # Queue empty and the last auction finished: publish results once.
-                    if not self.queue and self.results and not announced_done:
-                        self._broadcast_locked({"type": "all_done", "results": self.results})
+                    if not self.queue and self.results and not self.results_published:
+                        self._broadcast_locked({"type": "all_done", "results": list(self.results)})
                         log("All items sold.")
-                        announced_done = True
+                        self.results_published = True
             if item is None:
                 time.sleep(0.1)
                 continue
