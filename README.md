@@ -158,6 +158,16 @@ The full suite passed 75 checks. Each load round ran for eight seconds using cli
 
 These measurements cover loopback communication. A two-laptop rehearsal should record the network used, confirm both screens agree on the final winner and price, and measure client-side round-trip time if comparing LAN performance. One-way timing across separate machines needs synchronized clocks.
 
+### Two-laptop rehearsal
+
+Start the usual server on laptop A. From laptop B, replace the example address with A's LAN address:
+
+```sh
+python -m evaluation.measure_rtt --host 192.168.1.25 --samples 100
+```
+
+The probe joins as an auctioneer, places no bids, and measures 100 status requests on one TCP connection. Save the printed median and 95th percentile with the Wi-Fi setup and whether the room was idle or busy. These are application round trips measured on laptop B. They exclude initial connection setup and screen rendering. For a fair local comparison, run the same command on A with `--host 127.0.0.1`.
+
 ## Optional: command-line client
 ```
 python client.py --host 127.0.0.1 --port 5000 --nick alice
