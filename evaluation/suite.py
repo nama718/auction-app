@@ -145,6 +145,19 @@ def test_functionality():
               b.wait_type("bid_accepted", id=3) is not None
               and a.wait_type("new_high_bid", nick="bob", amount=15) is not None)
 
+        # After Bob outbids Alice, simulate her returning to check her receipt. The public leader alone
+        # cannot tell Alice whether her own offer ever reached the server.
+        a.client.close(abrupt=True)
+        c.wait_type("user_left", nick="alice")
+        a = Probe(s.port, "alice")
+        welcome = a.wait_type("welcome") or {}
+        receipt = welcome.get("last_accepted_bid") or {}
+        check("outbid bidder recovers her private accepted bid after reconnect",
+              receipt.get("id") == 1 and receipt.get("amount") == 12
+              and receipt.get("item") == "Test Item" and receipt.get("seq") == 1)
+        snapshot = a.wait_type("state") or {}
+        check("historical receipt and current leader refer to the same round",
+              snapshot.get("high_bidder") == "bob" and receipt.get("auction_id") == snapshot.get("auction_id"))
         dup = Probe(s.port, "alice")
         check("duplicate nickname is refused", dup.wait_type("error", code="nick_taken") is not None)
 
@@ -431,6 +444,7 @@ class Bot:
         self.pending = {}           # bid id -> time we sent it
         self.rtts = []              # bid -> accepted/rejected round trips (ms)
         self.bcast = []             # bid by another bot -> arrival here (ms)
+        self.sequences = []          # own acceptances plus every other accepted bid
         self.accepted = []          # amounts the server accepted from us
         self.rejected = 0
         self.end = None
@@ -442,6 +456,8 @@ class Bot:
     def _on_msg(self, m, t):
         """Track the lowest legal price and record replies, broadcasts and the end."""
         kind = m.get("type")
+        if kind in ("bid_accepted", "new_high_bid"):
+            self.sequences.append(m["seq"])
         if kind == "item_start":
             self.min_next = m["start_price"]
             self.started.set()
@@ -471,9 +487,9 @@ class Bot:
         """Bid every 20-200 ms at (or just above) the lowest legal price. Many
         bots pick the same price at the same time, so many bids collide: that
         is the point, it stresses the server's locking."""
-        self.started.wait(timeout=30)
-        while not self.finished.is_set():
-            time.sleep(random.uniform(0.02, 0.2))
+        if not self.started.wait(timeout=30):
+            return
+        while not self.finished.wait(random.uniform(0.02, 0.2)):
             self.next_id += 1
             self.pending[self.next_id] = time.perf_counter()
             try:
@@ -507,6 +523,11 @@ def load_test(n_bots, duration):
         all_acc = [a for b in bots for a in b.accepted]
         check("every bot got the identical auction_end message", len({json.dumps(e, sort_keys=True) for e in ends}) == 1)
         end = ends[0] if ends else {}
+        # Matching winners can hide a missed update. Verify the exact order
+        # seen by every bidder, including their own accepted replies.
+        expected_sequence = list(range(1, end.get("accepted_bids", 0) + 1))
+        check("every bidder saw every accepted bid exactly once and in order",
+              bool(expected_sequence) and all(b.sequences == expected_sequence for b in bots))
         check("no lost or double-counted bids (server count == sum of bots' accepted)",
               end.get("accepted_bids") == len(all_acc))
         check("no two accepted bids share the same price", len(set(all_acc)) == len(all_acc))

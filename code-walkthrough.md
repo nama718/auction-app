@@ -42,6 +42,8 @@ The client reader delivers incoming messages to a queue. AuctionApp._pump runs o
 
 The auction loop closes the round under the same lock used for bids. It records one result and settles the winner's charge and any seller payment. Disconnecting after placing a winning bid does not erase that commitment. When the queue drains, the server announces the results. A bidder who reconnects after that announcement gets the saved results and their current balance. Rejoining never charges them a second time.
 
+There is a second question after a disconnect: "Did my bid count before I dropped?" The server saves each nickname's latest accepted bid before sending its reply. On reconnect, the welcome message carries that receipt, and the state message gives the current leader. Alice can see that her 50 counted even if Bob now leads at 55. The receipt lasts for the server run. It is a record of the latest acceptance, not a complete history or a guarantee about every rejected request.
+
 ## 5. Check these claims yourself
 
 Run python eval_tests.py from the repository root. In evaluation/suite.py, test_stream_and_contention exercises split and combined TCP writes, the equal-price race, the extended deadline, and a late joiner's snapshot. test_balances checks what happens to the money. load_test checks whether concurrent bidders agree on the result and writes measurements to results.json. Use the [README evaluation section](README.md#what-the-network-tests-establish) for the measured results and the distinction between local protocol timing and a two-laptop LAN demo.
