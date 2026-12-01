@@ -56,6 +56,14 @@ LIST_REJECTIONS = {
 }
 
 
+def whole_number(text):
+    """Parse a form value safely, even when a pasted digit cannot be converted."""
+    try:
+        return int(text) if text.isdecimal() else 0
+    except ValueError:
+        return 0
+
+
 class AuctionApp:
     """The whole GUI: a connect screen, then the live auction screen (see module docstring)."""
     def __init__(self, root, host="127.0.0.1", port=5000, nick="", role="bidder"):
@@ -317,6 +325,9 @@ class AuctionApp:
         except ValueError:
             self.lbl_connect_msg.configure(text="Port must be a number.")
             return
+        if not 1 <= port <= 65535:
+            self.lbl_connect_msg.configure(text="Port must be between 1 and 65535.", foreground=BAD)
+            return
         self._reset_state()
         self.nick, self.role = nick, self.var_role.get()
         self.joined = False
@@ -365,14 +376,19 @@ class AuctionApp:
         text = self.var_bid.get().strip()
         if not self.client or not self.active:
             return
-        if not text.isdigit() or int(text) <= 0:
+        amount = whole_number(text)
+        if amount <= 0:
             self._hint("Enter a whole number above 0", BAD)
             return
-        if int(text) > self.balance:  # same rule the server applies; saves a round trip
+        if amount > self.balance:  # same rule the server applies; saves a round trip
             self._hint(f"Not enough balance (you have {self.balance})", BAD)
             return
         self.req_id += 1
-        self.client.bid(int(text), self.req_id, auction_id=self.auction_id)
+        try:
+            self.client.bid(amount, self.req_id, auction_id=self.auction_id)
+        except OSError:
+            self._send_failed()
+            return
         self._hint("", MUTED)
 
     def bid_minimum(self):
@@ -385,15 +401,26 @@ class AuctionApp:
         name, price, dur = self.var_name.get().strip(), self.var_price.get().strip(), self.var_dur.get().strip()
         if not name or len(name) > MAX_ITEM_NAME:
             return self._list_status(f"Item name must be 1 to {MAX_ITEM_NAME} characters", BAD)
-        if not price.isdigit() or int(price) <= 0:
+        price, dur = whole_number(price), whole_number(dur)
+        if price <= 0:
             return self._list_status("Start price must be a whole number above 0", BAD)
-        if not dur.isdigit() or not (MIN_DURATION <= int(dur) <= MAX_DURATION):
+        if not MIN_DURATION <= dur <= MAX_DURATION:
             return self._list_status(f"Seconds must be {MIN_DURATION} to {MAX_DURATION}", BAD)
         if not self.client:
             return
         self.req_id += 1
-        self.client.list_item(name, int(price), int(dur), self.req_id)
+        try:
+            self.client.list_item(name, price, dur, self.req_id)
+        except OSError:
+            self._send_failed()
+            return
         self._list_status("Sending...", MUTED)
+
+    def _send_failed(self):
+        """A failed write cannot tell us whether the server received the action."""
+        self._end_connection()
+        self.show_connect()
+        self.lbl_connect_msg.configure(text="Connection lost. Reconnect to check the outcome.", foreground=BAD)
 
     def _hint(self, text, color):
         """Show a short message under the bid box."""
@@ -608,7 +635,7 @@ class AuctionApp:
     def _autofill_bid(self):
         """Keep the bid box at the minimum unless the user typed something higher."""
         text = self.var_bid.get().strip()
-        if not text.isdigit() or int(text) < self.min_next:
+        if whole_number(text) < self.min_next:
             self.var_bid.set(str(self.min_next) if self.active else "")
 
     def _tick(self):
