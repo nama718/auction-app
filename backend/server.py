@@ -16,7 +16,7 @@ WHY THIS DESIGN
     * Two roles: a BIDDER bids; an AUCTIONEER lists items for sale (and cannot
       bid, so nobody can ever bid on their own item). Listed items join a FIFO
       queue behind the built-in default items.
-    * Play money: every bidder starts with a balance (default 500). A bid above
+    * Play money: every bidder starts with a balance (default 8,000,000). A bid above
       your balance is refused, and the winner is charged when the item ends
       (the auctioneer who listed it is credited). Because only ONE item runs at
       a time, the winning bid is effectively "held": your balance cannot change
@@ -605,6 +605,20 @@ class AuctionServer:
             time.sleep(self.pause)
 
 
+# The house sale, cheapest lot first so the evening builds to the hypercar.
+# The browser client shows a catalogue note for each of these (frontend/web/catalog.js).
+HOUSE_CATALOGUE = ",".join([
+    "Leica M3 Double Stroke:5000",
+    "Rolex Cosmograph Daytona Panda:22000",
+    "Apple-1 Computer (1976):250000",
+    "Porsche 911 GT3 RS:300000",
+    "Lamborghini Countach LP400:700000",
+    "McLaren Senna:1000000",
+    "Ferrari F40:1800000",
+    "Bugatti Chiron Super Sport:3000000",
+])
+
+
 def parse_items(text):
     """'Watch:50,Book:5' -> [('Watch', 50), ('Book', 5)]"""
     items = []
@@ -629,10 +643,9 @@ def main():
                     help="wait for this many connected users before each item")
     ap.add_argument("--anti-snipe", type=float, default=3.0,
                     help="extend by this many seconds if a bid lands this close to the end (0=off)")
-    ap.add_argument("--balance", type=int, default=500,
-                    help="play money each bidder starts with (default 500)")
-    ap.add_argument("--items", default="Vintage Keyboard:10,Mechanical Watch:50,Signed Textbook:5",
-                    help="comma list of name:startingPrice")
+    ap.add_argument("--balance", type=int, default=8_000_000,
+                    help="play money each bidder starts with (default 8000000)")
+    ap.add_argument("--items", default=HOUSE_CATALOGUE, help="comma list of name:startingPrice")
     args = ap.parse_args()
     # Reject settings that would leave a round stuck or break the timer thread.
     for option in ("duration", "pause", "anti_snipe"):
