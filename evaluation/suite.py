@@ -400,9 +400,13 @@ def test_balances():
         check("a bid above your balance is refused (insufficient_funds)",
               rej is not None and rej["reason"] == "insufficient_funds" and rej["balance"] == 100)
         alice.client.bid(60, 2)
+        # Separate TCP connections have no shared send order. This test needs
+        # Alice to lead first so it can check that the outbid bidder pays nothing.
+        alice_accepted = alice.wait_type("bid_accepted", id=2)
         bob.client.bid(80, 3)
+        bob_accepted = bob.wait_type("bid_accepted", id=3)
         check("bids within the balance are accepted",
-              alice.wait_type("bid_accepted", id=2) is not None and bob.wait_type("bid_accepted", id=3) is not None)
+              alice_accepted is not None and bob_accepted is not None)
 
         b = bob.wait_type("balance", balance=20, timeout=6)
         check("the winner is charged the winning price (100 - 80 = 20)", b is not None)
