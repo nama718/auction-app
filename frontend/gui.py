@@ -597,7 +597,7 @@ class AuctionApp:
             self.lbl_item.configure(text=self.item)
             self.lbl_seller.configure(
                 text=f"Sold by {self.seller}" if self.seller else "Sold by the house")
-            self.lbl_price.configure(text=str(self.high_bid))
+            self.lbl_price.configure(text=f"{self.high_bid:,}")
             mine = self.high_bidder == self.nick
             who = "you" if mine else self.high_bidder
             if self.ended is not None:
@@ -625,11 +625,11 @@ class AuctionApp:
         # While you lead, your bid is "held": shown here, charged when the item ends.
         held = self.high_bid if (self.active and self.high_bidder == self.nick) else 0
         self.lbl_balance.configure(
-            text=f"Balance: {self.balance}" + (f" ({held} held)" if held else ""))
+            text=f"Balance: {self.balance:,}" + (f" ({held:,} held)" if held else ""))
         bidding = self.active and self.role == "bidder"
         self.btn_bid.state(["!disabled"] if bidding else ["disabled"])
         self.btn_min.state(["!disabled"] if bidding else ["disabled"])
-        self.btn_min.configure(text=f"Bid minimum ({self.min_next})")
+        self.btn_min.configure(text=f"Bid minimum ({self.min_next:,})")
         self._autofill_bid()
 
     def _autofill_bid(self):
@@ -696,7 +696,7 @@ class AuctionApp:
         for r in results:
             tree.insert("", "end", values=(
                 r["item"], r.get("seller") or "the house",
-                r["winner"] or "no bids", r["amount"] if r["winner"] else "-"))
+                r["winner"] or "no bids", f"{r['amount']:,}" if r["winner"] else "-"))
         tree.pack(fill="both", expand=True, pady=10)
 
         mine = [r for r in results if r["winner"] == self.nick]
