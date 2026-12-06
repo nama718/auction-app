@@ -1,5 +1,5 @@
 # Live Auction Over TCP
-
+Computer networks group 9
 A multi-user online auction built with Python sockets and threads. A central
 server runs timed auctions; any number of clients connect, bid, and see every
 new bid live. The server decides which bid is valid and announces the winner.
